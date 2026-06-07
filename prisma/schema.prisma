@@ -1,0 +1,450 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────
+// AUTH
+// ─────────────────────────────────────────────
+
+enum UserRole {
+  USER
+  CHECK_IN_STAFF
+  TICKET_MANAGER
+  EVENT_MANAGER
+  ORGANIZER_OWNER
+  MODERATOR
+  ADMIN
+  SUPER_ADMIN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  passwordHash  String?
+  role          UserRole  @default(USER)
+
+  preferredGenres   String[] @default([])
+  preferredCities   String[] @default([])
+  newsletterConsent Boolean  @default(false)
+  dataProcessingConsent Boolean @default(false)
+  consentTimestamp  DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  accounts             Account[]
+  sessions             Session[]
+  tickets              Ticket[]
+  savedEvents          SavedEvent[]
+  plannerItems         PlannerItem[]
+  organizerMemberships OrganizerMember[]
+  auditLogs            AuditLog[]
+
+  @@index([email])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─────────────────────────────────────────────
+// ORGANIZERS
+// ─────────────────────────────────────────────
+
+enum OrganizerStatus {
+  PENDING
+  VERIFIED
+  SUSPENDED
+}
+
+model Organizer {
+  id           String          @id @default(cuid())
+  slug         String          @unique
+  name         String
+  description  String?         @db.Text
+  logoUrl      String?
+  websiteUrl   String?
+  instagramUrl String?
+  facebookUrl  String?
+  soundcloudUrl String?
+  email        String
+  phone        String?
+  taxId        String?
+  country      String          @default("AT")
+  city         String?
+  status       OrganizerStatus @default(PENDING)
+  stripeAccountId String?
+
+  verifiedAt DateTime?
+  verifiedBy String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events  Event[]
+  members OrganizerMember[]
+
+  @@index([slug])
+  @@index([status])
+}
+
+enum OrganizerMemberRole {
+  OWNER
+  EVENT_MANAGER
+  TICKET_MANAGER
+  CHECK_IN_STAFF
+}
+
+model OrganizerMember {
+  id          String              @id @default(cuid())
+  organizerId String
+  userId      String
+  role        OrganizerMemberRole @default(EVENT_MANAGER)
+  createdAt   DateTime            @default(now())
+
+  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizerId, userId])
+}
+
+// ─────────────────────────────────────────────
+// EVENTS
+// ─────────────────────────────────────────────
+
+enum EventStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  CANCELLED
+  COMPLETED
+}
+
+enum EventFormat {
+  CLUB
+  WAREHOUSE
+  OPEN_AIR
+  FESTIVAL
+  BOAT_PARTY
+  ROOFTOP
+  GALLERY
+  OTHER
+}
+
+model Genre {
+  id     String @id @default(cuid())
+  name   String @unique
+  slug   String @unique
+  events EventGenre[]
+}
+
+model Event {
+  id          String      @id @default(cuid())
+  slug        String      @unique
+  organizerId String
+  status      EventStatus @default(DRAFT)
+  format      EventFormat @default(CLUB)
+
+  title       String
+  description String?  @db.Text
+  posterUrl   String?
+  startAt     DateTime
+  endAt       DateTime?
+  doorsAt     DateTime?
+
+  venueName        String?
+  venueAddress     String?
+  city             String
+  country          String  @default("AT")
+  lat              Float?
+  lng              Float?
+  locationRevealAt DateTime?
+  locationHidden   Boolean @default(false)
+
+  minAge       Int?
+  dresscode    String?
+  awareness    String? @db.Text
+  accessibility String? @db.Text
+
+  hasPermit        Boolean @default(false)
+  hasSafetyConcept Boolean @default(false)
+
+  instagramUrl       String?
+  facebookUrl        String?
+  residentAdvisorUrl String?
+  soundcloudUrl      String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime?
+
+  organizer    Organizer     @relation(fields: [organizerId], references: [id])
+  genres       EventGenre[]
+  ticketTypes  TicketType[]
+  lineupActs   LineupAct[]
+  mediaLinks   MediaLink[]
+  savedBy      SavedEvent[]
+  plannerItems PlannerItem[]
+
+  @@index([slug])
+  @@index([city])
+  @@index([startAt])
+  @@index([status])
+  @@index([organizerId])
+}
+
+model EventGenre {
+  eventId String
+  genreId String
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  genre   Genre  @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, genreId])
+}
+
+model LineupAct {
+  id          String    @id @default(cuid())
+  eventId     String
+  name        String
+  stageTime   DateTime?
+  stage       String?
+  order       Int       @default(0)
+  imageUrl    String?
+  socialUrl   String?
+  isHeadliner Boolean   @default(false)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+}
+
+model MediaLink {
+  id       String @id @default(cuid())
+  eventId  String
+  platform String
+  url      String
+  title    String?
+  year     Int?
+  order    Int    @default(0)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+}
+
+// ─────────────────────────────────────────────
+// TICKETS
+// ─────────────────────────────────────────────
+
+enum TicketTypeCategory {
+  EARLY_BIRD
+  REGULAR
+  LATE
+  VIP
+  BACKSTAGE
+  GROUP
+  FESTIVAL_PASS
+  SHUTTLE
+  CAMPING
+  GUEST_LIST
+}
+
+model TicketType {
+  id           String             @id @default(cuid())
+  eventId      String
+  name         String
+  category     TicketTypeCategory @default(REGULAR)
+  description  String?
+  priceInCents Int
+  currency     String             @default("EUR")
+  quantity     Int
+  quantitySold Int                @default(0)
+  maxPerOrder  Int                @default(4)
+  saleStartAt  DateTime?
+  saleEndAt    DateTime?
+  isVisible    Boolean            @default(true)
+  inviteCode   String?
+
+  event   Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  tickets Ticket[]
+
+  @@index([eventId])
+}
+
+enum TicketStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  REFUNDED
+  CHECKED_IN
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+model Order {
+  id                    String      @id @default(cuid())
+  userId                String?
+  guestEmail            String?
+  status                OrderStatus @default(PENDING)
+  totalInCents          Int
+  currency              String      @default("EUR")
+  stripePaymentIntentId String?     @unique
+  stripeSessionId       String?     @unique
+  refundedAmountInCents Int         @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tickets Ticket[]
+
+  @@index([userId])
+  @@index([stripePaymentIntentId])
+}
+
+model Ticket {
+  id           String       @id @default(cuid())
+  orderId      String
+  userId       String?
+  ticketTypeId String
+  status       TicketStatus @default(PENDING)
+  qrCode       String       @unique @default(cuid())
+  checkedInAt  DateTime?
+  checkedInBy  String?
+
+  createdAt DateTime @default(now())
+
+  order      Order      @relation(fields: [orderId], references: [id])
+  user       User?      @relation(fields: [userId], references: [id])
+  ticketType TicketType @relation(fields: [ticketTypeId], references: [id])
+
+  @@index([userId])
+  @@index([orderId])
+  @@index([qrCode])
+}
+
+// ─────────────────────────────────────────────
+// PLANNER
+// ─────────────────────────────────────────────
+
+enum PlannerStatus {
+  MAYBE
+  GOING
+  TICKET_BOUGHT
+}
+
+model SavedEvent {
+  userId    String
+  eventId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([userId, eventId])
+}
+
+model PlannerItem {
+  id        String        @id @default(cuid())
+  userId    String
+  eventId   String
+  status    PlannerStatus @default(MAYBE)
+  notes     String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId])
+}
+
+// ─────────────────────────────────────────────
+// ADMIN / MODERATION
+// ─────────────────────────────────────────────
+
+enum ReportReason {
+  FAKE_EVENT
+  ILLEGAL_CONTENT
+  MISLEADING_INFO
+  SAFETY_CONCERN
+  OTHER
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  eventId    String?
+  reporterId String?
+  reason     ReportReason
+  details    String?      @db.Text
+  resolved   Boolean      @default(false)
+  resolvedBy String?
+  createdAt  DateTime     @default(now())
+
+  @@index([eventId])
+  @@index([resolved])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String?
+  entityId   String?
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
